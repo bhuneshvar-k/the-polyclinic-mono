@@ -1,9 +1,5 @@
 'use client';
-import {
-  capitalize,
-  humanReadableDate,
-  humanReadableTime
-} from '@/lib/utility';
+import { capitalize } from '@/lib/utility';
 import { Icon } from '@iconify/react/dist/iconify.js';
 import {
   TableHeader,
@@ -23,28 +19,22 @@ import {
   SortDescriptor,
   Input,
   Pagination,
-  Modal,
-  ModalHeader,
-  ModalBody,
-  ModalContent,
-  ModalFooter,
   useDisclosure,
-  Tooltip
+  Tooltip,
+  Spinner
 } from '@heroui/react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import React, { useEffect } from 'react';
 import { CopyText } from '@/components/ui/copy';
 import { AppointmentType } from '@/models/Appointment';
 import { redirectTo } from '@/functions/server-actions';
 import { rowOptions } from '@/lib/config';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { getAllAppointments } from '@/functions/server-actions/appointment';
 import FormatTimeInTable from '@/components/ui/format-time-in-table';
 import Skeleton from '@/components/ui/skeleton';
-import axios from 'axios';
 import { useQueryState } from 'nuqs';
-import { totalmem } from 'os';
+import useDebounce from '@/hooks/useDebounce';
 
 const statusColorMap: Record<string, ChipProps['color']> = {
   booked: 'default',
@@ -59,48 +49,68 @@ const statusColorMap: Record<string, ChipProps['color']> = {
 const INITIAL_VISIBLE_COLUMNS = [
   'status',
   'aid',
-  'name',
+  'patient.name',
   'date',
-  'doctor',
+  'doctor.name',
   'createdAt',
   // 'phone',
   // 'email',
   'actions'
 ];
 
+const INITIAL_VISIBLE_STATUS = [
+  'booked',
+  'confirmed',
+  'in-progress',
+  'completed',
+  'cancelled',
+  'overdue',
+  'on-hold'
+];
+
 export default function TabularView({ session }: { session: any }) {
   // const [appointments, setAppointments] = React.useState<AppointmentType[]>([]);
-  const [status, setStatus] = useQueryState('status', {
-    defaultValue: 'all'
+
+  const [searchQuery, setSearchQuery] = React.useState('');
+  const query = useDebounce(searchQuery, 500);
+
+  const [page, setPage] = React.useState(1);
+  const [limit, setLimit] = React.useState(10);
+  const [sortDescriptor, setSortDescriptor] = React.useState<SortDescriptor>({
+    column: 'date',
+    direction: 'ascending'
+  });
+  const [status, setStatus] = React.useState<Selection>(
+    new Set(INITIAL_VISIBLE_STATUS)
+  );
+
+  const { data, refetch, isRefetching, isLoading } = useQuery({
+    queryKey: ['appointments', page, limit, sortDescriptor, query],
+    queryFn: () =>
+      getAllAppointments({
+        limit,
+        page,
+        sort: sortDescriptor,
+        query
+      })
   });
 
-  const { data } = useQuery({
-    queryKey: ['appointments'],
-    queryFn: () => getAllAppointments()
-  });
+  useEffect(() => {
+    if (data) {
+      setPages(data?.totalPages); // Update pages when data changes
+    }
+  }, [data]);
+
+  const [pages, setPages] = React.useState(1);
 
   const appointments = data?.appointments || [];
 
-  const deleteModal = useDisclosure();
-  const router = useRouter();
-  const [selected, setSelected] = React.useState<AppointmentType | null>(null);
-  const [filterValue, setFilterValue] = React.useState('');
   const [selectedKeys, setSelectedKeys] = React.useState<Selection>(
     new Set([])
   );
   const [visibleColumns, setVisibleColumns] = React.useState<Selection>(
     new Set(INITIAL_VISIBLE_COLUMNS)
   );
-  const [statusFilter, setStatusFilter] = React.useState<Selection>('all');
-  const [rowsPerPage, setRowsPerPage] = React.useState(50);
-  const [sortDescriptor, setSortDescriptor] = React.useState<SortDescriptor>({
-    column: 'name',
-    direction: 'ascending'
-  });
-
-  const [page, setPage] = React.useState(1);
-
-  const hasSearchFilter = Boolean(filterValue);
 
   const headerColumns = React.useMemo(() => {
     if (visibleColumns === 'all') return columns;
@@ -109,59 +119,6 @@ export default function TabularView({ session }: { session: any }) {
       Array.from(visibleColumns).includes(column.uid)
     );
   }, [visibleColumns]);
-
-  const filteredItems = React.useMemo(() => {
-    let filteredItems = [...appointments];
-
-    if (hasSearchFilter) {
-      filteredItems = filteredItems.filter(
-        (appointment) =>
-          appointment.patient.name
-            .toLowerCase()
-            .includes(filterValue.toLowerCase()) ||
-          appointment.patient.email
-            .toLowerCase()
-            .includes(filterValue.toLowerCase()) ||
-          (appointment.patient?.phone &&
-            appointment.patient?.phone
-              .toLowerCase()
-              .includes(filterValue.toLowerCase())) ||
-          appointment.aid.toString().includes(filterValue)
-      );
-    }
-    if (
-      statusFilter !== 'all' &&
-      Array.from(statusFilter).length !== statusOptions.length
-    ) {
-      filteredItems = filteredItems.filter((appointment) =>
-        Array.from(statusFilter).includes(appointment.status)
-      );
-    }
-
-    return filteredItems;
-  }, [appointments, filterValue, statusFilter]);
-
-  const pages =
-    data?.totalPages || Math.ceil(filteredItems.length / rowsPerPage);
-
-  const items = React.useMemo(() => {
-    const start = (page - 1) * rowsPerPage;
-    const end = start + rowsPerPage;
-
-    return filteredItems.slice(start, end);
-  }, [page, filteredItems, rowsPerPage]);
-
-  const sortedItems = React.useMemo(() => {
-    return [...items].sort((a: AppointmentType, b: AppointmentType) => {
-      const first = a[sortDescriptor.column as keyof AppointmentType] as string;
-      const second = b[
-        sortDescriptor.column as keyof AppointmentType
-      ] as string;
-      const cmp = first < second ? -1 : first > second ? 1 : 0;
-
-      return sortDescriptor.direction === 'descending' ? -cmp : cmp;
-    });
-  }, [sortDescriptor, items]);
 
   const renderCell = React.useCallback(
     (appointment: AppointmentType, columnKey: React.Key) => {
@@ -186,7 +143,7 @@ export default function TabularView({ session }: { session: any }) {
               <CopyText>{appointment.aid.toString()}</CopyText>
             </>
           );
-        case 'name':
+        case 'patient.name':
           return (
             <>
               <div className="flex items-center gap-2">
@@ -213,7 +170,7 @@ export default function TabularView({ session }: { session: any }) {
               />
             </div>
           );
-        case 'doctor':
+        case 'doctor.name':
           return (
             <div className="flex flex-col">
               <p className="text-bold max-w-sm overflow-hidden text-ellipsis whitespace-nowrap text-sm capitalize text-default-400">
@@ -221,7 +178,7 @@ export default function TabularView({ session }: { session: any }) {
               </p>
             </div>
           );
-        case 'phone':
+        case 'patient.phone':
           return (
             <div className="flex flex-col">
               <p className="text-bold max-w-sm overflow-hidden text-ellipsis whitespace-nowrap text-sm text-default-400">
@@ -229,7 +186,7 @@ export default function TabularView({ session }: { session: any }) {
               </p>
             </div>
           );
-        case 'email':
+        case 'patient.email':
           return (
             <div className="flex flex-col">
               <p className="text-bold max-w-sm overflow-hidden text-ellipsis whitespace-nowrap text-sm text-default-400">
@@ -240,13 +197,20 @@ export default function TabularView({ session }: { session: any }) {
         case 'createdAt':
           return (
             <div className="space-y-1">
-              <FormatTimeInTable date={appointment.createdAt} template="PP" />
-              <FormatTimeInTable
-                date={appointment.createdAt}
-                template="p"
-                className="text-xs text-default-400"
-                skeleton={<Skeleton className="h-4 w-20" />}
-              />
+              {appointment.createdAt && (
+                <>
+                  <FormatTimeInTable
+                    date={appointment.createdAt}
+                    template="PP"
+                  />
+                  <FormatTimeInTable
+                    date={appointment.createdAt}
+                    template="p"
+                    className="text-xs text-default-400"
+                    skeleton={<Skeleton className="h-4 w-20" />}
+                  />
+                </>
+              )}
             </div>
           );
         case 'actions':
@@ -281,10 +245,6 @@ export default function TabularView({ session }: { session: any }) {
                   startContent={<Icon icon="tabler:trash" fontSize={20} />}
                   className="text-danger"
                   color="danger"
-                  onPress={() => {
-                    setSelected(appointment);
-                    deleteModal.onOpen();
-                  }}
                 >
                   Delete
                 </DropdownItem>
@@ -298,39 +258,20 @@ export default function TabularView({ session }: { session: any }) {
     []
   );
 
-  const onNextPage = React.useCallback(() => {
-    if (page < pages) {
-      setPage(page + 1);
-    }
-  }, [page, pages]);
-
-  const onPreviousPage = React.useCallback(() => {
-    if (page > 1) {
-      setPage(page - 1);
-    }
-  }, [page]);
-
   const onRowsPerPageChange = React.useCallback(
     (e: React.ChangeEvent<HTMLSelectElement>) => {
-      setRowsPerPage(Number(e.target.value));
+      setLimit(Number(e.target.value));
       setPage(1);
     },
     []
   );
 
-  const onSearchChange = React.useCallback((value?: string) => {
-    if (value) {
-      setFilterValue(value);
-      setPage(1);
-    } else {
-      setFilterValue('');
-    }
-  }, []);
-
-  const onClear = React.useCallback(() => {
-    setFilterValue('');
-    setPage(1);
-  }, []);
+  // filter appointments based on status
+  const filteredAppointments = React.useMemo(() => {
+    return appointments.filter(
+      (appointment) => status === 'all' || status.has(appointment.status)
+    );
+  }, [appointments, status]);
 
   const topContent = React.useMemo(() => {
     return (
@@ -340,12 +281,41 @@ export default function TabularView({ session }: { session: any }) {
             isClearable
             className="w-full sm:max-w-[44%]"
             placeholder="Search by name..."
-            // startContent={<SearchIcon />}
-            value={filterValue}
-            onClear={() => onClear()}
-            onValueChange={onSearchChange}
+            startContent={<Icon icon="tabler:search" />}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onClear={() => setSearchQuery('')}
           />
           <div className="flex gap-3">
+            <Dropdown>
+              <DropdownTrigger className="hidden sm:flex">
+                <Button
+                  endContent={
+                    <Icon icon={'tabler:chevron-down'} fontSize={16} />
+                  }
+                  variant="flat"
+                >
+                  Status
+                </Button>
+              </DropdownTrigger>
+              <DropdownMenu
+                disallowEmptySelection
+                aria-label="Status Dropdown"
+                closeOnSelect={false}
+                selectedKeys={status}
+                selectionMode="multiple"
+                onSelectionChange={(keys) => {
+                  setStatus(keys);
+                  setPage(1); // Reset to first page when status changes
+                }}
+              >
+                {statusOptions.map((column) => (
+                  <DropdownItem key={column.uid} className="capitalize">
+                    {capitalize(column.name)}
+                  </DropdownItem>
+                ))}
+              </DropdownMenu>
+            </Dropdown>
             <Dropdown>
               <DropdownTrigger className="hidden sm:flex">
                 <Button
@@ -403,13 +373,11 @@ export default function TabularView({ session }: { session: any }) {
       </div>
     );
   }, [
-    filterValue,
-    statusFilter,
     visibleColumns,
-    onSearchChange,
     onRowsPerPageChange,
     appointments.length,
-    hasSearchFilter
+    searchQuery,
+    status
   ]);
 
   const bottomContent = React.useMemo(() => {
@@ -418,43 +386,41 @@ export default function TabularView({ session }: { session: any }) {
         <span className="w-[30%] text-small text-default-400">
           {selectedKeys === 'all'
             ? 'All items selected'
-            : `${selectedKeys.size} of ${filteredItems.length} selected`}
+            : `${selectedKeys.size} of ${appointments.length} selected`}
         </span>
         <Pagination
-          isCompact
-          showControls
-          showShadow
-          color="primary"
           page={page}
           total={pages}
           onChange={setPage}
+          isCompact
+          showControls
         />
         <div className="hidden w-[30%] justify-end gap-2 sm:flex">
           <Button
-            isDisabled={pages === 1}
+            isDisabled={pages === 1 || page === 1}
             size="sm"
             variant="flat"
-            onPress={onPreviousPage}
+            onPress={() => setPage((prev) => (prev > 1 ? prev - 1 : prev))}
           >
             Previous
           </Button>
           <Button
-            isDisabled={pages === 1}
+            isDisabled={pages === 1 || page === pages}
             size="sm"
             variant="flat"
-            onPress={onNextPage}
+            onPress={() => setPage((prev) => (prev < 10 ? prev + 1 : prev))}
           >
             Next
           </Button>
         </div>
       </div>
     );
-  }, [selectedKeys, items.length, page, pages, hasSearchFilter]);
+  }, [selectedKeys, appointments.length, page, pages]);
 
   return (
     <>
       <Table
-        aria-label="Services List"
+        aria-label="Appointments"
         isHeaderSticky
         bottomContent={bottomContent}
         bottomContentPlacement="outside"
@@ -484,7 +450,12 @@ export default function TabularView({ session }: { session: any }) {
             </TableColumn>
           )}
         </TableHeader>
-        <TableBody items={sortedItems} emptyContent={'No appointments found'}>
+        <TableBody
+          items={filteredAppointments}
+          isLoading={isLoading}
+          loadingContent={<Spinner />}
+          emptyContent={'No appointments found'}
+        >
           {(item) => (
             <TableRow
               key={item.aid}
@@ -498,46 +469,6 @@ export default function TabularView({ session }: { session: any }) {
           )}
         </TableBody>
       </Table>
-      <Modal
-        backdrop="blur"
-        scrollBehavior="inside"
-        isOpen={deleteModal.isOpen}
-        onOpenChange={deleteModal.onOpenChange}
-      >
-        <ModalContent>
-          {(onClose) => (
-            <>
-              <ModalHeader className="flex-col items-center">
-                <Icon
-                  icon="tabler:trash-x"
-                  fontSize={54}
-                  className="text-danger"
-                />
-                <h2 className="mt-4 max-w-xs text-center text-base">
-                  Are you sure you permanently want to delete{' '}
-                  {selected?.patient.name} from the Database?
-                </h2>
-              </ModalHeader>
-              <ModalBody className="items-center text-sm">
-                You can&apos;t undo this action.
-              </ModalBody>
-              <ModalFooter className="flex-col-reverse sm:flex-row">
-                <Button fullWidth variant="flat" onPress={onClose}>
-                  Close
-                </Button>
-                <Button
-                  color="danger"
-                  variant="flat"
-                  fullWidth
-                  // onPress={() => handleDelete(selected as AppointmentType)}
-                >
-                  Delete
-                </Button>
-              </ModalFooter>
-            </>
-          )}
-        </ModalContent>
-      </Modal>
     </>
   );
 }
@@ -545,11 +476,11 @@ export default function TabularView({ session }: { session: any }) {
 const columns = [
   { name: 'STATUS', uid: 'status', sortable: true },
   { name: 'AID', uid: 'aid', sortable: true },
-  { name: 'NAME', uid: 'name', sortable: true },
+  { name: 'NAME', uid: 'patient.name', sortable: true },
   { name: 'Date', uid: 'date', sortable: true },
-  { name: 'Doctor', uid: 'doctor', sortable: true },
-  { name: 'Phone', uid: 'phone', sortable: true },
-  { name: 'Email', uid: 'email', sortable: true },
+  { name: 'Doctor', uid: 'doctor.name', sortable: true },
+  { name: 'Phone', uid: 'patient.phone', sortable: true },
+  { name: 'Email', uid: 'patient.email', sortable: true },
   { name: 'Booked On', uid: 'createdAt', sortable: true },
   { name: 'ACTIONS', uid: 'actions' }
 ];
