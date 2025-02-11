@@ -84,6 +84,7 @@ export default function VerifyId() {
                 radius="lg"
                 fullWidth
                 color="primary"
+                endContent={<Icon icon="tabler:chevron-right" width={18} />}
                 onPress={() => formik.handleSubmit()}
                 isLoading={formik.isSubmitting}
               >
