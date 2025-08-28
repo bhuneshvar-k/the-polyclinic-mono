@@ -9,50 +9,86 @@ import {
   Input,
   Select,
   SelectItem,
+  ScrollShadow,
 } from '@heroui/react';
 import { Icon } from '@iconify/react';
-import { useUpdateOrganizationUser } from '@/hooks/queries/system/organization';
+import {
+  useCreateOrganizationUser,
+  useUpdateOrganizationUser,
+} from '@/hooks/queries/system/organization';
 import {
   OrganizationType,
   organizationUserRoles,
+  CreateOrganizationUser,
   UpdateOrganizationUser,
 } from '@/types/system/organization';
 import { OrganizationUserType } from '@/types/system/organization';
 import { useFormik } from 'formik';
-import { updateOrganizationUserSchema } from '@/services/organization/validation';
+import {
+  createOrganizationUserSchema,
+  updateOrganizationUserSchema,
+} from '@/services/organization/validation';
 import { toTitleCase, withZodSchema } from '@/lib/utils';
 
-interface EditUserModalProps {
+interface UserModalProps {
   isOpen: boolean;
   onClose: () => void;
   organization: OrganizationType;
-  user: OrganizationUserType;
+  mode: 'create' | 'edit';
+  user?: OrganizationUserType;
 }
 
-export default function EditUserModal({ isOpen, onClose, organization, user }: EditUserModalProps) {
+export default function UserModal({ isOpen, onClose, organization, mode, user }: UserModalProps) {
+  const createUser = useCreateOrganizationUser();
   const updateUser = useUpdateOrganizationUser();
 
-  const { values, handleSubmit, handleChange, setFieldValue, isSubmitting, errors, touched } =
-    useFormik<UpdateOrganizationUser>({
-      initialValues: {
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        image: user.image,
-        role: user.role,
-        status: user.status,
-      },
-      validate: withZodSchema(updateOrganizationUserSchema),
-      onSubmit: async (values) => {
+  const isEdit = mode === 'edit';
+
+  const createFormik = useFormik<CreateOrganizationUser>({
+    initialValues: {
+      name: '',
+      email: '',
+      phone: '',
+      password: '',
+      role: 'patient' as const,
+      image: '',
+    },
+    validate: withZodSchema(createOrganizationUserSchema),
+    onSubmit: async (values) => {
+      await createUser.mutateAsync({
+        id: organization.organizationId,
+        data: values,
+      });
+      onClose();
+    },
+  });
+
+  const editFormik = useFormik<UpdateOrganizationUser>({
+    initialValues: {
+      name: user?.name || '',
+      email: user?.email || '',
+      phone: user?.phone || '',
+      image: user?.image || '',
+      role: user?.role || 'patient',
+      status: user?.status || 'active',
+      password: '',
+    },
+    validate: withZodSchema(updateOrganizationUserSchema),
+    onSubmit: async (values) => {
+      if (user) {
         await updateUser.mutateAsync({
           organizationId: organization.organizationId,
           userId: user.uid,
           data: values,
         });
+      }
+      onClose();
+    },
+  });
 
-        onClose();
-      },
-    });
+  const formik = isEdit ? editFormik : createFormik;
+  const { values, handleSubmit, handleChange, setFieldValue, isSubmitting, errors, touched } =
+    formik;
 
   return (
     <Modal
@@ -64,7 +100,6 @@ export default function EditUserModal({ isOpen, onClose, organization, user }: E
       backdrop="blur"
     >
       <ModalContent>
-        {/* TODO: Fix this layout causing `scrollBehavior` to not work */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -74,22 +109,27 @@ export default function EditUserModal({ isOpen, onClose, organization, user }: E
         >
           <ModalHeader className="flex flex-col gap-1">
             <div className="flex items-center gap-2">
-              <Icon icon="solar:pen-bold-duotone" className="h-5 w-5" />
-              <span>Edit User</span>
+              <Icon
+                icon={isEdit ? 'solar:pen-bold-duotone' : 'solar:user-plus-bold-duotone'}
+                className="h-5 w-5"
+              />
+              <span>{isEdit ? 'Edit User' : 'Add User to Organization'}</span>
             </div>
             <p className="text-sm font-normal text-default-400">
-              Update user information for {user.name}
+              {isEdit
+                ? `Update user information for ${user?.name || 'user'}`
+                : `Add a new user to ${organization.name}`}
             </p>
           </ModalHeader>
 
-          <ModalBody>
+          <ModalBody as={ScrollShadow}>
             <div className="space-y-4">
               <Input
                 isRequired
                 name="name"
                 label="Full Name"
                 placeholder="Enter full name"
-                value={values.name}
+                value={values.name || ''}
                 onChange={handleChange}
                 startContent={<Icon icon="solar:user-bold-duotone" className="text-default-400" />}
                 isInvalid={touched.name && !!errors.name}
@@ -101,7 +141,7 @@ export default function EditUserModal({ isOpen, onClose, organization, user }: E
                 label="Email"
                 type="email"
                 placeholder="Enter email address"
-                value={values.email}
+                value={values.email || ''}
                 onChange={handleChange}
                 isRequired
                 startContent={
@@ -115,8 +155,9 @@ export default function EditUserModal({ isOpen, onClose, organization, user }: E
                 name="phone"
                 label="Phone Number"
                 placeholder="Enter phone number"
-                value={values.phone}
+                value={values.phone || ''}
                 onChange={handleChange}
+                isRequired={!isEdit}
                 startContent={<Icon icon="solar:phone-bold-duotone" className="text-default-400" />}
                 isInvalid={touched.phone && !!errors.phone}
                 errorMessage={errors.phone}
@@ -124,11 +165,12 @@ export default function EditUserModal({ isOpen, onClose, organization, user }: E
 
               <Input
                 name="password"
-                label="New Password (leave blank to keep current)"
+                label={isEdit ? 'New Password (leave blank to keep current)' : 'Password'}
                 type="password"
-                placeholder="Enter new password"
-                value={values.password}
+                placeholder={isEdit ? 'Enter new password' : 'Enter password'}
+                value={values.password || ''}
                 onChange={handleChange}
+                isRequired={!isEdit}
                 startContent={
                   <Icon icon="solar:lock-password-bold-duotone" className="text-default-400" />
                 }
@@ -143,6 +185,7 @@ export default function EditUserModal({ isOpen, onClose, organization, user }: E
                 selectedKeys={[values.role || '']}
                 onChange={(e) => setFieldValue('role', e.target.value)}
                 isRequired
+                disallowEmptySelection={!isEdit}
                 startContent={
                   <Icon icon="solar:user-id-bold-duotone" className="text-default-400" />
                 }
@@ -156,11 +199,33 @@ export default function EditUserModal({ isOpen, onClose, organization, user }: E
                 ))}
               </Select>
 
+              {isEdit && (
+                <Select
+                  name="status"
+                  label="Status"
+                  placeholder="Select user status"
+                  selectedKeys={[(editFormik.values as UpdateOrganizationUser).status || '']}
+                  onChange={(e) => editFormik.setFieldValue('status', e.target.value)}
+                  startContent={
+                    <Icon icon="solar:shield-check-bold-duotone" className="text-default-400" />
+                  }
+                  isInvalid={editFormik.touched.status && !!editFormik.errors.status}
+                  errorMessage={editFormik.errors.status}
+                >
+                  <SelectItem key="active" textValue="Active">
+                    Active
+                  </SelectItem>
+                  <SelectItem key="inactive" textValue="Inactive">
+                    Inactive
+                  </SelectItem>
+                </Select>
+              )}
+
               <Input
                 name="image"
                 label="Profile Image URL"
                 placeholder="Enter profile image URL (optional)"
-                value={values.image}
+                value={values.image || ''}
                 onChange={(e) => setFieldValue('image', e.target.value)}
                 startContent={
                   <Icon icon="solar:gallery-circle-bold-duotone" className="text-default-400" />
@@ -176,7 +241,7 @@ export default function EditUserModal({ isOpen, onClose, organization, user }: E
               Cancel
             </Button>
             <Button color="primary" type="submit" isLoading={isSubmitting}>
-              Update User
+              {isEdit ? 'Update User' : 'Add User'}
             </Button>
           </ModalFooter>
         </form>
