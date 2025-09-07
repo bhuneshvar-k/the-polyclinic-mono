@@ -1,7 +1,7 @@
 import { dehydrate, HydrationBoundary, QueryClient } from '@tanstack/react-query';
 
 import { AppointmentScheduler } from '@/components/dashboard/doctors/doctor/slots';
-import { getSlotsByUID } from '@/services/api/slots';
+import { DoctorSlots } from '@/services/client/doctor';
 
 interface DoctorSlotsPageProps {
   params: Promise<{ uid: string }>;
@@ -9,13 +9,13 @@ interface DoctorSlotsPageProps {
 
 export default async function DoctorSlotsPage(props: DoctorSlotsPageProps) {
   const params = await props.params;
-  const uid = Number(params.uid);
+  const uid = params.uid;
 
   const queryClient = new QueryClient();
   await queryClient.prefetchQuery({
     queryKey: ['slots', uid],
     queryFn: async () => {
-      const res = await getSlotsByUID(uid);
+      const res = await DoctorSlots.getSlotsByUID(uid);
       if (res.success) {
         return res.data;
       }

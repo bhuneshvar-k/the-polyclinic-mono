@@ -1,7 +1,7 @@
 import { dehydrate, HydrationBoundary, QueryClient } from '@tanstack/react-query';
 
 import DashboardDoctor from '@/components/dashboard/doctors/doctor';
-import { getDoctor } from '@/services/api/doctor';
+import { Doctor } from '@/services/client/doctor/api';
 
 interface Props {
   params: Promise<{
@@ -11,13 +11,13 @@ interface Props {
 
 export default async function DashboardDoctorPage(props: Props) {
   const params = await props.params;
-  const uid = Number(params.uid);
+  const uid = params.uid;
 
   const queryClient = new QueryClient();
   await queryClient.prefetchQuery({
     queryKey: ['doctor', uid],
     queryFn: async () => {
-      const res = await getDoctor(uid);
+      const res = await Doctor.getByUID(uid);
       if (res.success) {
         return res.data;
       }
