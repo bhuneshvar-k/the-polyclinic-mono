@@ -3,6 +3,8 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Length,
+  Matches,
   MinLength,
 } from 'class-validator';
 
@@ -23,4 +25,11 @@ export class RegisterDto {
   @IsString()
   @IsOptional()
   phone?: string;
+
+  // otp
+  @IsString()
+  @IsNotEmpty()
+  @Length(6, 6, { message: 'OTP must be 6 digits' })
+  @Matches(/^\d+$/, { message: 'OTP must contain only digits' })
+  otp: string;
 }
